@@ -1,0 +1,9 @@
+.developer_key.pem
+.developer_key.der
+bin/
+*.prg
+*.iq
+*.debug.xml
+*.bak
+.DS_Store
+screenshots/
