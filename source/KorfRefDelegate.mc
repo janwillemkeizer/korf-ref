@@ -16,6 +16,8 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
     private var _lastScoreAtMs as Lang.Number;
     private var _suppressRawKey as Lang.Number?;
     private var _suppressRawUntilMs as Lang.Number;
+    private var _suppressDelegateScoreKey as Lang.Number?;
+    private var _suppressDelegateScoreUntilMs as Lang.Number;
     private var _suppressSelectUntilMs as Lang.Number;
     private var _suppressSelectActive as Lang.Boolean;
 
@@ -28,6 +30,8 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
         _lastScoreAtMs = 0;
         _suppressRawKey = null;
         _suppressRawUntilMs = 0;
+        _suppressDelegateScoreKey = null;
+        _suppressDelegateScoreUntilMs = 0;
         _suppressSelectUntilMs = 0;
         _suppressSelectActive = false;
     }
@@ -39,6 +43,10 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
     }
 
     public function onBack() as Lang.Boolean {
+        if (consumeSuppressedDelegateScoreKey(RAW_BACK_KEYS)) {
+            return true;
+        }
+
         handleAwayScorePress();
         suppressRawScoreKey(RAW_BACK_KEYS);
         return true;
@@ -62,6 +70,10 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
     }
 
     public function onNextPage() as Lang.Boolean {
+        if (consumeSuppressedDelegateScoreKey(WatchUi.KEY_DOWN)) {
+            return true;
+        }
+
         handleHomeScorePress();
         suppressRawScoreKey(WatchUi.KEY_DOWN);
         return true;
@@ -111,9 +123,11 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
             } else {
                 if (key == WatchUi.KEY_DOWN) {
                     handleHomeScorePress();
+                    suppressDelegateScoreKey(WatchUi.KEY_DOWN);
                     return true;
                 } else if (isBackKey(key)) {
                     handleAwayScorePress();
+                    suppressDelegateScoreKey(RAW_BACK_KEYS);
                     return true;
                 } else if (isStartKey(key)) {
                     handleStartAction();
@@ -158,9 +172,11 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
             return true;
         } else if (key == WatchUi.KEY_DOWN) {
             handleHomeScorePress();
+            suppressDelegateScoreKey(WatchUi.KEY_DOWN);
             return true;
         } else if (isBackKey(key)) {
             handleAwayScorePress();
+            suppressDelegateScoreKey(RAW_BACK_KEYS);
             return true;
         }
 
@@ -253,6 +269,24 @@ class KorfRefDelegate extends WatchUi.BehaviorDelegate {
         if (matchesSuppressedKey && (System.getTimer() <= _suppressRawUntilMs)) {
             _suppressRawKey = null;
             _suppressRawUntilMs = 0;
+            return true;
+        }
+
+        return false;
+    }
+
+    private function suppressDelegateScoreKey(key as Lang.Number) as Void {
+        _suppressDelegateScoreKey = key;
+        _suppressDelegateScoreUntilMs = System.getTimer() + RAW_SUPPRESS_MS;
+    }
+
+    private function consumeSuppressedDelegateScoreKey(key as Lang.Number) as Lang.Boolean {
+        var matchesSuppressedKey = (_suppressDelegateScoreKey != null) &&
+            ((key == _suppressDelegateScoreKey) || ((_suppressDelegateScoreKey as Lang.Number) == RAW_BACK_KEYS && isBackKey(key)));
+
+        if (matchesSuppressedKey && (System.getTimer() <= _suppressDelegateScoreUntilMs)) {
+            _suppressDelegateScoreKey = null;
+            _suppressDelegateScoreUntilMs = 0;
             return true;
         }
 
