@@ -15,6 +15,7 @@ class KorfRefApp extends Application.AppBase {
     public function onStop(state as Lang.Dictionary?) as Void {
         if (_view != null) {
             _view.stopTimer();
+            _view.finishActivityRecordingForAppStop();
         }
     }
 

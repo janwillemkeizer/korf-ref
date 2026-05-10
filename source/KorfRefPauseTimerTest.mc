@@ -23,9 +23,15 @@ function assertViewState(
     Test.assertEqualMessage(status, view.statusLineLabel(), "status line mismatch");
 }
 
+function newKorfRefViewForTest() as KorfRefView {
+    var view = new $.KorfRefView();
+    view.disableActivityRecordingForTest();
+    return view;
+}
+
 (:test)
 function initialStateAndSetupLabels(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     Test.assert(!view.isRunning());
     Test.assert(!view.isInMatch());
@@ -43,7 +49,7 @@ function initialStateAndSetupLabels(logger as Test.Logger) as Lang.Boolean {
 
 (:test)
 function goalsIncrementDecrementAndClampAtZero(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.addGoal($.TEAM_HOME);
     assertViewState(view, "1-0", "TO 0-0  W 0-0", "30:00", "Doelpunt thuis");
@@ -66,7 +72,7 @@ function goalsIncrementDecrementAndClampAtZero(logger as Test.Logger) as Lang.Bo
 
 (:test)
 function timeoutCountersIncrementDecrementClampAndCap(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.subtractTimeout($.TEAM_HOME);
     Test.assertEqualMessage("Thuis TO al 0", view.statusLineLabel(), "home timeout should clamp at zero");
@@ -100,7 +106,7 @@ function timeoutCountersIncrementDecrementClampAndCap(logger as Test.Logger) as 
 
 (:test)
 function substitutionCountersIncrementDecrementClampAndCap(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.subtractSubstitution($.TEAM_HOME);
     Test.assertEqualMessage("Thuis W al 0", view.statusLineLabel(), "home substitution should clamp at zero");
@@ -139,7 +145,7 @@ function substitutionCountersIncrementDecrementClampAndCap(logger as Test.Logger
 
 (:test)
 function applyPresetAndNewMatchResetMatchState(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.addGoal($.TEAM_HOME);
     view.addTimeout($.TEAM_HOME);
@@ -169,7 +175,7 @@ function applyPresetAndNewMatchResetMatchState(logger as Test.Logger) as Lang.Bo
 
 (:test)
 function undoRestoresActionsInReverseOrder(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.undoLast();
     Test.assertEqualMessage("Niets te herstellen", view.statusLineLabel(), "empty undo should report");
@@ -193,7 +199,7 @@ function undoRestoresActionsInReverseOrder(logger as Test.Logger) as Lang.Boolea
 
 (:test)
 function undoKeepsOnlyLastFiveActions(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.addGoal($.TEAM_HOME);
     view.addGoal($.TEAM_AWAY);
@@ -227,7 +233,7 @@ function undoKeepsOnlyLastFiveActions(logger as Test.Logger) as Lang.Boolean {
 
 (:test)
 function pauseTimerAppearsOnlyWhileMatchIsPaused(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     Test.assertEqualMessage("", view.statusLineLabel(), "status line should be blank before the match starts");
 
@@ -254,7 +260,7 @@ function pauseTimerAppearsOnlyWhileMatchIsPaused(logger as Test.Logger) as Lang.
 
 (:test)
 function pauseTimerUsesProminentClockRenderLayout(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     var initialInfo = view.clockRenderInfoForTest(240, 240);
     Test.assertEqualMessage(false, initialInfo[:showsPauseTimer] as Lang.Boolean, "initial clock should not draw pause timer");
@@ -282,7 +288,7 @@ function pauseTimerUsesProminentClockRenderLayout(logger as Test.Logger) as Lang
 
 (:test)
 function pauseTimerStaysVisibleAfterSystemTimerRollover(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.setTimerNowForTest(-2147483000);
     view.toggleRunning();
@@ -311,7 +317,7 @@ function pauseTimerStaysVisibleAfterSystemTimerRollover(logger as Test.Logger) a
 
 (:test)
 function periodExpiryStartsExtraTimeTimer(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.setTimerNowForTest(1000);
     view.toggleRunning();
@@ -339,7 +345,7 @@ function periodExpiryStartsExtraTimeTimer(logger as Test.Logger) as Lang.Boolean
 
 (:test)
 function delegateStartReleaseAfterSelectDoesNotCancelStart(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
     var delegate = new $.KorfRefDelegate(view);
 
     delegate.onKeyPressedForTest(WatchUi.KEY_ENTER);
@@ -359,7 +365,7 @@ function delegateStartReleaseAfterSelectDoesNotCancelStart(logger as Test.Logger
 
 (:test)
 function delegateSelectAloneStartsAndPausesClock(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
     var delegate = new $.KorfRefDelegate(view);
 
     delegate.onSelect();
@@ -408,7 +414,7 @@ function delegateAwayScoreRawReleaseThenBackDoesNotDoubleCount(logger as Test.Lo
 
 (:test)
 function periodResetClearsPauseTimer(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.toggleRunning();
     view.toggleRunning();
@@ -434,7 +440,7 @@ function periodResetClearsPauseTimer(logger as Test.Logger) as Lang.Boolean {
 
 (:test)
 function pauseRunningCadenceIgnoresWalkingAndDetectsRunning(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     Test.assertEqualMessage(false, view.pauseRunningCadenceDetectedForTest(1000, 100, 3000, 110), "running cadence should wait for the full window");
     Test.assertEqualMessage(false, view.pauseRunningCadenceDetectedForTest(1000, 100, 5000, 109), "nine steps in four seconds should not alert");
@@ -450,7 +456,7 @@ function pauseRunningCadenceIgnoresWalkingAndDetectsRunning(logger as Test.Logge
 
 (:test)
 function resetCurrentPeriodStopsMatch(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.toggleRunning();
     Test.assert(view.isRunning());
@@ -468,7 +474,7 @@ function resetCurrentPeriodStopsMatch(logger as Test.Logger) as Lang.Boolean {
 
 (:test)
 function releaseGuardExpiresAndConsumesOnlyOnce(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.ignoreNextStartRelease();
     Test.assert(view.consumeIgnoredStartRelease());
@@ -484,7 +490,7 @@ function releaseGuardExpiresAndConsumesOnlyOnce(logger as Test.Logger) as Lang.B
 
 (:test)
 function menuSelectionConsumesStartRelease(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     Test.assert(!view.consumeIgnoredStartRelease());
 
@@ -505,7 +511,7 @@ function menuSelectionConsumesStartRelease(logger as Test.Logger) as Lang.Boolea
 
 (:test)
 function timeoutsAndSubstitutionsAreCapped(logger as Test.Logger) as Lang.Boolean {
-    var view = new $.KorfRefView();
+    var view = newKorfRefViewForTest();
 
     view.addTimeout($.TEAM_HOME);
     view.addTimeout($.TEAM_HOME);

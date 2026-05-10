@@ -38,6 +38,9 @@ class KorfRefView extends WatchUi.View {
     private var _lastPauseRunningCheckMs as Lang.Number = 0;
     private var _lastTickMs as Lang.Number = 0;
     private var _timerNowForTest as Lang.Number?;
+    private var _activityRecorder as KorfRefActivityRecorder;
+    private var _activityRecordingEnabled as Lang.Boolean = true;
+    private var _recordingFinishedForMatch as Lang.Boolean = false;
 
     private var _homeScore as Lang.Number = 0;
     private var _awayScore as Lang.Number = 0;
@@ -56,6 +59,8 @@ class KorfRefView extends WatchUi.View {
         _periodCount = DEFAULT_PERIODS;
         _periodLength = DEFAULT_PERIOD_MINUTES * 60;
         _history = [];
+        _activityRecorder = new $.KorfRefActivityRecorder();
+        _activityRecordingEnabled = true;
         resetMatchState();
     }
 
@@ -160,6 +165,7 @@ class KorfRefView extends WatchUi.View {
             syncTimer();
         } else if (_periodRemaining > 0) {
             var now = nowMs();
+            var startsMatch = !_matchStarted;
             _running = true;
             _matchStarted = true;
             _pauseStartedAtMs = 0;
@@ -170,6 +176,7 @@ class KorfRefView extends WatchUi.View {
             _periodExpired = false;
             _lastTickMs = now;
             clearMessage();
+            startActivityRecordingIfNeeded(startsMatch);
             buzzClockStart();
             syncTimer();
         } else {
@@ -351,6 +358,7 @@ class KorfRefView extends WatchUi.View {
 
     public function newMatch() as Void {
         remember("nieuwe wedstrijd");
+        finishActivityRecording(false);
         resetMatchState();
         clearMessage();
         WatchUi.requestUpdate();
@@ -358,6 +366,7 @@ class KorfRefView extends WatchUi.View {
 
     public function applyPreset(periods as Lang.Number, minutes as Lang.Number) as Void {
         remember("instelling");
+        finishActivityRecording(false);
         _periodCount = periods;
         _periodLength = minutes * 60;
         resetMatchState();
@@ -408,6 +417,40 @@ class KorfRefView extends WatchUi.View {
         return _matchStarted;
     }
 
+    public function hasActivityRecording() as Lang.Boolean {
+        return _activityRecorder.hasSession();
+    }
+
+    public function saveActivityRecording() as Void {
+        if (_activityRecorder.save()) {
+            _recordingFinishedForMatch = true;
+            showMessage("Activiteit opgeslagen");
+        } else {
+            showMessage("Geen activiteit");
+        }
+
+        WatchUi.requestUpdate();
+    }
+
+    public function discardActivityRecording() as Void {
+        if (_activityRecorder.discard()) {
+            _recordingFinishedForMatch = true;
+            showMessage("Activiteit gewist");
+        } else {
+            showMessage("Geen activiteit");
+        }
+
+        WatchUi.requestUpdate();
+    }
+
+    public function finishActivityRecordingForAppStop() as Void {
+        finishActivityRecording(false);
+    }
+
+    public function disableActivityRecordingForTest() as Void {
+        _activityRecordingEnabled = false;
+    }
+
     public function periodTimeLabel() as Lang.String {
         return formatTime(_periodRemaining);
     }
@@ -436,6 +479,26 @@ class KorfRefView extends WatchUi.View {
 
     public function countersSummary() as Lang.String {
         return "TO " + _homeTimeouts + "-" + _awayTimeouts + "  W " + _homeSubstitutions + "-" + _awaySubstitutions;
+    }
+
+    public function activitySummary() as Lang.String {
+        if (!_activityRecorder.isSupported()) {
+            return "Niet ondersteund";
+        }
+
+        if (_activityRecorder.isRecording()) {
+            return "Neemt op";
+        }
+
+        if (_recordingFinishedForMatch) {
+            return recoverySummary();
+        }
+
+        if (_matchStarted) {
+            return "Niet actief";
+        }
+
+        return "Start bij wedstrijdstart";
     }
 
     public function scoreSummary() as Lang.String {
@@ -516,6 +579,7 @@ class KorfRefView extends WatchUi.View {
         _pauseRunningAlerted = false;
         _lastPauseRunningCheckMs = 0;
         _lastTickMs = nowMs();
+        _recordingFinishedForMatch = false;
         _homeScore = 0;
         _awayScore = 0;
         _homeTimeouts = 0;
@@ -687,6 +751,48 @@ class KorfRefView extends WatchUi.View {
         }
 
         return -1;
+    }
+
+    private function startActivityRecordingIfNeeded(startsMatch as Lang.Boolean) as Void {
+        if (!startsMatch || !_activityRecordingEnabled || _recordingFinishedForMatch || _activityRecorder.hasSession()) {
+            return;
+        }
+
+        if (!_activityRecorder.isSupported()) {
+            return;
+        }
+
+        if (!_activityRecorder.start()) {
+            showMessage("Geen FIT opname");
+        }
+    }
+
+    private function finishActivityRecording(showStatus as Lang.Boolean) as Void {
+        if (!_activityRecorder.hasSession()) {
+            return;
+        }
+
+        if (_activityRecorder.save()) {
+            _recordingFinishedForMatch = true;
+            if (showStatus) {
+                showMessage("Activiteit opgeslagen");
+            }
+        } else if (showStatus) {
+            showMessage("Opslaan mislukt");
+        }
+    }
+
+    private function recoverySummary() as Lang.String {
+        if (!(ActivityMonitor has :getInfo)) {
+            return "Opgeslagen";
+        }
+
+        var info = ActivityMonitor.getInfo();
+        if ((info != null) && (info has :timeToRecovery) && (info.timeToRecovery != null)) {
+            return "Herstel " + (info.timeToRecovery as Lang.Number) + "u";
+        }
+
+        return "Opgeslagen";
     }
 
     private function drawScoreboard(dc as Graphics.Dc, width as Lang.Number, centerX as Lang.Number) as Void {

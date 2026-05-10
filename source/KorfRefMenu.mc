@@ -15,6 +15,7 @@ function pushKorfRefMenu(view as KorfRefView) as Void {
         menu.addItem(new WatchUi.MenuItem("Wissels", view.substitutionsSummary(), :substitutions, null));
     }
 
+    menu.addItem(new WatchUi.MenuItem("Activiteit", view.activitySummary(), :activity, null));
     menu.addItem(new WatchUi.MenuItem("Herstel laatste", null, :undoLast, null));
     menu.addItem(new WatchUi.MenuItem("Nieuwe wedstrijd", view.setupLabel(), :newMatch, null));
     menu.addItem(new WatchUi.MenuItem("Afsluiten", null, :exit, null));
@@ -51,6 +52,19 @@ function pushSetupMenu(view as KorfRefView) as Void {
     WatchUi.pushView(menu, new $.KorfRefSetupMenuDelegate(view), WatchUi.SLIDE_UP);
 }
 
+function pushActivityMenu(view as KorfRefView) as Void {
+    var menu = new WatchUi.Menu2({:title=>"Activiteit"});
+
+    if (view.hasActivityRecording()) {
+        menu.addItem(new WatchUi.MenuItem("Opslaan", view.activitySummary(), :saveActivity, null));
+        menu.addItem(new WatchUi.MenuItem("Weggooien", null, :discardActivity, null));
+    } else {
+        menu.addItem(new WatchUi.MenuItem("Status", view.activitySummary(), :activityStatus, null));
+    }
+
+    WatchUi.pushView(menu, new $.KorfRefActivityMenuDelegate(view), WatchUi.SLIDE_UP);
+}
+
 function popToMatch(view as KorfRefView) as Void {
     view.ignoreNextStartRelease();
     WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
@@ -74,6 +88,8 @@ class KorfRefMenuDelegate extends WatchUi.Menu2InputDelegate {
             $.pushSubstitutionsMenu(_view);
         } else if (id == :setup) {
             $.pushSetupMenu(_view);
+        } else if (id == :activity) {
+            $.pushActivityMenu(_view);
         } else if (id == :undoLast) {
             _view.undoLast();
             _view.ignoreNextStartRelease();
@@ -83,8 +99,34 @@ class KorfRefMenuDelegate extends WatchUi.Menu2InputDelegate {
             _view.ignoreNextStartRelease();
             WatchUi.popView(WatchUi.SLIDE_DOWN);
         } else if (id == :exit) {
+            _view.finishActivityRecordingForAppStop();
             System.exit();
         }
+    }
+
+    public function onBack() as Void {
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}
+
+class KorfRefActivityMenuDelegate extends WatchUi.Menu2InputDelegate {
+    private var _view as KorfRefView;
+
+    public function initialize(view as KorfRefView) {
+        Menu2InputDelegate.initialize();
+        _view = view;
+    }
+
+    public function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId() as Lang.Symbol;
+
+        if (id == :saveActivity) {
+            _view.saveActivityRecording();
+        } else if (id == :discardActivity) {
+            _view.discardActivityRecording();
+        }
+
+        $.popToMatch(_view);
     }
 
     public function onBack() as Void {
