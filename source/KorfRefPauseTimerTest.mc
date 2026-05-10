@@ -375,6 +375,38 @@ function delegateSelectAloneStartsAndPausesClock(logger as Test.Logger) as Lang.
 }
 
 (:test)
+function delegateHomeScoreRawReleaseThenNextPageDoesNotDoubleCount(logger as Test.Logger) as Lang.Boolean {
+    var view = new $.KorfRefView();
+    var delegate = new $.KorfRefDelegate(view);
+
+    delegate.onKeyPressedForTest(WatchUi.KEY_DOWN);
+    delegate.onKeyReleasedForTest(WatchUi.KEY_DOWN);
+    Test.assertEqualMessage("1-0", view.scoreSummary(), "raw down release should add one home goal");
+
+    delegate.onNextPage();
+    Test.assertEqualMessage("1-0", view.scoreSummary(), "next-page callback for the same press must not add another home goal");
+
+    view.stopTimer();
+    return true;
+}
+
+(:test)
+function delegateAwayScoreRawReleaseThenBackDoesNotDoubleCount(logger as Test.Logger) as Lang.Boolean {
+    var view = new $.KorfRefView();
+    var delegate = new $.KorfRefDelegate(view);
+
+    delegate.onKeyPressedForTest(WatchUi.KEY_LAP);
+    delegate.onKeyReleasedForTest(WatchUi.KEY_LAP);
+    Test.assertEqualMessage("0-1", view.scoreSummary(), "raw lap release should add one away goal");
+
+    delegate.onBack();
+    Test.assertEqualMessage("0-1", view.scoreSummary(), "back callback for the same press must not add another away goal");
+
+    view.stopTimer();
+    return true;
+}
+
+(:test)
 function periodResetClearsPauseTimer(logger as Test.Logger) as Lang.Boolean {
     var view = new $.KorfRefView();
 
