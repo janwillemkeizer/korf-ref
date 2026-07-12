@@ -7,3 +7,4 @@ bin/
 *.bak
 .DS_Store
 screenshots/
+gui-test-artifacts/

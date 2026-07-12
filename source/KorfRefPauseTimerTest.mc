@@ -473,12 +473,12 @@ function resetCurrentPeriodStopsMatch(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
-function releaseGuardExpiresAndConsumesOnlyOnce(logger as Test.Logger) as Lang.Boolean {
+function releaseGuardConsumesDuplicatesUntilItExpires(logger as Test.Logger) as Lang.Boolean {
     var view = newKorfRefViewForTest();
 
     view.ignoreNextStartRelease();
     Test.assert(view.consumeIgnoredStartRelease());
-    Test.assert(!view.consumeIgnoredStartRelease());
+    Test.assert(view.consumeIgnoredStartRelease());
 
     view.ignoreNextStartRelease();
     waitMs(1300);
@@ -496,7 +496,7 @@ function menuSelectionConsumesStartRelease(logger as Test.Logger) as Lang.Boolea
 
     view.ignoreNextStartRelease();
     Test.assert(view.consumeIgnoredStartRelease());
-    Test.assert(!view.consumeIgnoredStartRelease());
+    Test.assert(view.consumeIgnoredStartRelease());
 
     view.toggleRunning();
     Test.assert(view.isRunning());
@@ -533,5 +533,78 @@ function timeoutsAndSubstitutionsAreCapped(logger as Test.Logger) as Lang.Boolea
     Test.assertEqualMessage("8/8 geregistreerd", view.substitutionLabel($.TEAM_AWAY), "away substitutions should stay capped");
     Test.assertEqualMessage("Max W uit", view.statusLineLabel(), "capped away substitution should explain the limit");
 
+    return true;
+}
+
+(:test)
+function expiredPeriodsAdvanceAndFinalPeriodFinishesMatch(logger as Test.Logger) as Lang.Boolean {
+    var view = newKorfRefViewForTest();
+    view.applyPreset(2, 25);
+    view.setTimerNowForTest(1000);
+    view.toggleRunning();
+    view.setTimerNowForTest(1501000);
+    view.onTick();
+
+    Test.assertEqualMessage("1/2 0:00", view.periodStateSummary(), "first period should expire");
+    view.handlePeriodHold();
+    Test.assertEqualMessage("2/2 25:00", view.periodStateSummary(), "hold should prepare the next period");
+    Test.assert(view.isInMatch());
+
+    view.toggleRunning();
+    view.setTimerNowForTest(3001000);
+    view.onTick();
+    view.handlePeriodHold();
+
+    Test.assert(!view.isRunning());
+    Test.assert(!view.isInMatch());
+    Test.assertEqualMessage("Wedstrijd afgelopen", view.statusLineLabel(), "last period should finish the match");
+    view.clearTimerNowForTest();
+    return true;
+}
+
+(:test)
+function newMatchAndPresetAreUndoBoundaries(logger as Test.Logger) as Lang.Boolean {
+    var view = newKorfRefViewForTest();
+    view.addGoal($.TEAM_HOME);
+    view.newMatch();
+    view.undoLast();
+    Test.assertEqualMessage("0-0", view.scoreSummary(), "new match must not restore an old score");
+    Test.assertEqualMessage("Niets te herstellen", view.statusLineLabel(), "new match should clear undo history");
+
+    view.addGoal($.TEAM_AWAY);
+    view.applyPreset(4, 10);
+    view.undoLast();
+    Test.assertEqualMessage("0-0", view.scoreSummary(), "preset must not restore an old score");
+    Test.assertEqualMessage("Niets te herstellen", view.statusLineLabel(), "preset should clear undo history");
+    return true;
+}
+
+(:test)
+function transientMessageSurvivesSystemTimerRollover(logger as Test.Logger) as Lang.Boolean {
+    var view = newKorfRefViewForTest();
+    view.setTimerNowForTest(2147483000);
+    view.addGoal($.TEAM_HOME);
+    view.setTimerNowForTest(-2147483000);
+    Test.assertEqualMessage("Doelpunt thuis", view.statusLineLabel(), "message deadline should cross timer rollover");
+    view.clearTimerNowForTest();
+    return true;
+}
+
+(:test)
+function restoredRunningMatchReturnsPaused(logger as Test.Logger) as Lang.Boolean {
+    var original = newKorfRefViewForTest();
+    original.addGoal($.TEAM_HOME);
+    original.toggleRunning();
+    var state = original.stateForPersistence();
+    state[:recordingExpected] = false;
+
+    var restored = newKorfRefViewForTest();
+    restored.restoreState(state);
+    Test.assert(!restored.isRunning());
+    Test.assert(restored.isInMatch());
+    Test.assertEqualMessage("1-0", restored.scoreSummary(), "score should survive suspension");
+    Test.assert(restored.isPauseTimerVisibleForTest());
+    original.stopTimer();
+    restored.stopTimer();
     return true;
 }

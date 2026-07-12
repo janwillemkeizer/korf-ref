@@ -23,15 +23,18 @@ class KorfRefView extends WatchUi.View {
 
     private var _timer as Timer.Timer?;
     private var _periodCount as Lang.Number;
+    private var _periodMinutes as Lang.Number;
     private var _periodLength as Lang.Number;
     private var _period as Lang.Number = 1;
     private var _periodRemaining as Lang.Number = 0;
     private var _periodExpired as Lang.Boolean = false;
     private var _running as Lang.Boolean = false;
     private var _matchStarted as Lang.Boolean = false;
+    private var _matchFinished as Lang.Boolean = false;
     private var _pauseStartedAtMs as Lang.Number = 0;
     private var _pauseTimerActive as Lang.Boolean = false;
-    private var _ignoreStartReleaseUntilMs as Lang.Number = 0;
+    private var _ignoreStartReleaseStartedAtMs as Lang.Number = 0;
+    private var _ignoreStartReleaseActive as Lang.Boolean = false;
     private var _pauseRunWindowSteps as Lang.Number = -1;
     private var _pauseRunWindowStartedAtMs as Lang.Number = 0;
     private var _pauseRunningAlerted as Lang.Boolean = false;
@@ -50,14 +53,15 @@ class KorfRefView extends WatchUi.View {
     private var _awaySubstitutions as Lang.Number = 0;
 
     private var _message as Lang.String = "";
-    private var _messageUntilMs as Lang.Number = 0;
+    private var _messageStartedAtMs as Lang.Number = 0;
     private var _history as Array<Dictionary>;
 
     public function initialize() {
         View.initialize();
         _timer = null;
         _periodCount = DEFAULT_PERIODS;
-        _periodLength = DEFAULT_PERIOD_MINUTES * 60;
+        _periodMinutes = DEFAULT_PERIOD_MINUTES;
+        _periodLength = periodSecondsForMinutes(DEFAULT_PERIOD_MINUTES);
         _history = [];
         _activityRecorder = new $.KorfRefActivityRecorder();
         _activityRecordingEnabled = true;
@@ -104,12 +108,7 @@ class KorfRefView extends WatchUi.View {
         }
 
         var now = nowMs();
-        var elapsedMs = now - _lastTickMs;
-
-        if (elapsedMs < 0) {
-            elapsedMs = 0;
-            _lastTickMs = now;
-        }
+        var elapsedMs = elapsedBetween(_lastTickMs, now);
 
         var elapsedSeconds = elapsedMs / 1000;
 
@@ -149,13 +148,20 @@ class KorfRefView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
 
-        drawScoreboard(dc, width, centerX);
-        drawClock(dc, centerX);
+        drawScoreboard(dc, width, height, centerX);
+        drawClock(dc, width, height, centerX);
         drawCounters(dc, width, height, centerX);
-        drawMessage(dc, centerX);
+        drawMessage(dc, width, height, centerX);
     }
 
     public function toggleRunning() as Void {
+        if (_matchFinished) {
+            showMessage("Wedstrijd afgelopen");
+            syncTimer();
+            WatchUi.requestUpdate();
+            return;
+        }
+
         if (_running) {
             _running = false;
             _pauseStartedAtMs = nowMs();
@@ -347,6 +353,7 @@ class KorfRefView extends WatchUi.View {
         _periodRemaining = _periodLength;
         _periodExpired = false;
         _matchStarted = false;
+        _matchFinished = false;
         _pauseStartedAtMs = 0;
         _pauseTimerActive = false;
         _pauseRunWindowSteps = -1;
@@ -356,20 +363,54 @@ class KorfRefView extends WatchUi.View {
         WatchUi.requestUpdate();
     }
 
+    public function handlePeriodHold() as Void {
+        if (_periodExpired) {
+            if (_period < _periodCount) {
+                remember("volgende periode");
+                _period++;
+                _periodRemaining = _periodLength;
+                _periodExpired = false;
+                _running = false;
+                _matchStarted = true;
+                _matchFinished = false;
+                _pauseStartedAtMs = 0;
+                _pauseTimerActive = false;
+                _pauseRunWindowSteps = -1;
+                _pauseRunWindowStartedAtMs = 0;
+                _pauseRunningAlerted = false;
+                showMessage("Periode " + _period + " klaar");
+                syncTimer();
+            } else {
+                _running = false;
+                _matchFinished = true;
+                _pauseTimerActive = false;
+                finishActivityRecording(false);
+                showMessage("Wedstrijd afgelopen");
+                syncTimer();
+            }
+
+            WatchUi.requestUpdate();
+            return;
+        }
+
+        resetCurrentPeriod();
+    }
+
     public function newMatch() as Void {
-        remember("nieuwe wedstrijd");
         finishActivityRecording(false);
         resetMatchState();
+        _history = [];
         clearMessage();
         WatchUi.requestUpdate();
     }
 
     public function applyPreset(periods as Lang.Number, minutes as Lang.Number) as Void {
-        remember("instelling");
         finishActivityRecording(false);
         _periodCount = periods;
-        _periodLength = minutes * 60;
+        _periodMinutes = minutes;
+        _periodLength = periodSecondsForMinutes(minutes);
         resetMatchState();
+        _history = [];
         clearMessage();
         WatchUi.requestUpdate();
     }
@@ -387,12 +428,14 @@ class KorfRefView extends WatchUi.View {
 
         var label = snapshot[:label] as Lang.String;
         _periodCount = snapshot[:periodCount] as Lang.Number;
+        _periodMinutes = snapshot[:periodMinutes] as Lang.Number;
         _periodLength = snapshot[:periodLength] as Lang.Number;
         _period = snapshot[:period] as Lang.Number;
         _periodRemaining = snapshot[:periodRemaining] as Lang.Number;
         _periodExpired = snapshot[:periodExpired] as Lang.Boolean;
         _running = snapshot[:running] as Lang.Boolean;
         _matchStarted = snapshot[:matchStarted] as Lang.Boolean;
+        _matchFinished = snapshot[:matchFinished] as Lang.Boolean;
         _pauseStartedAtMs = snapshot[:pauseStartedAtMs] as Lang.Number;
         _pauseTimerActive = snapshot[:pauseTimerActive] as Lang.Boolean;
         resetPauseRunningWatch();
@@ -414,7 +457,7 @@ class KorfRefView extends WatchUi.View {
     }
 
     public function isInMatch() as Lang.Boolean {
-        return _matchStarted;
+        return _matchStarted && !_matchFinished;
     }
 
     public function hasActivityRecording() as Lang.Boolean {
@@ -447,6 +490,65 @@ class KorfRefView extends WatchUi.View {
         finishActivityRecording(false);
     }
 
+    public function stateForPersistence() as Dictionary {
+        return {
+            :periodCount=>_periodCount,
+            :periodMinutes=>_periodMinutes,
+            :periodLength=>_periodLength,
+            :period=>_period,
+            :periodRemaining=>_periodRemaining,
+            :periodExpired=>_periodExpired,
+            :wasRunning=>_running,
+            :matchStarted=>_matchStarted,
+            :matchFinished=>_matchFinished,
+            :pauseTimerActive=>_pauseTimerActive,
+            :homeScore=>_homeScore,
+            :awayScore=>_awayScore,
+            :homeTimeouts=>_homeTimeouts,
+            :awayTimeouts=>_awayTimeouts,
+            :homeSubstitutions=>_homeSubstitutions,
+            :awaySubstitutions=>_awaySubstitutions,
+            :recordingExpected=>_activityRecorder.hasSession()
+        };
+    }
+
+    public function restoreState(state as Dictionary) as Void {
+        stopTimer();
+        _periodCount = state[:periodCount] as Lang.Number;
+        _periodMinutes = (state has :periodMinutes) ?
+            state[:periodMinutes] as Lang.Number :
+            (state[:periodLength] as Lang.Number) / 60;
+        _periodLength = state[:periodLength] as Lang.Number;
+        _period = state[:period] as Lang.Number;
+        _periodRemaining = state[:periodRemaining] as Lang.Number;
+        _periodExpired = state[:periodExpired] as Lang.Boolean;
+        _matchStarted = state[:matchStarted] as Lang.Boolean;
+        _matchFinished = state[:matchFinished] as Lang.Boolean;
+        _homeScore = state[:homeScore] as Lang.Number;
+        _awayScore = state[:awayScore] as Lang.Number;
+        _homeTimeouts = state[:homeTimeouts] as Lang.Number;
+        _awayTimeouts = state[:awayTimeouts] as Lang.Number;
+        _homeSubstitutions = state[:homeSubstitutions] as Lang.Number;
+        _awaySubstitutions = state[:awaySubstitutions] as Lang.Number;
+
+        // A resumed match is deliberately restored paused so time spent outside
+        // the app is never charged to the match clock.
+        _running = false;
+        _pauseTimerActive = _matchStarted && !_matchFinished && ((_periodRemaining > 0) || _periodExpired);
+        _pauseStartedAtMs = nowMs();
+        _lastTickMs = _pauseStartedAtMs;
+        resetPauseRunningWatch();
+        _history = [];
+        clearMessage();
+
+        if ((state[:recordingExpected] as Lang.Boolean) && !_activityRecorder.resumeExpectedSession()) {
+            showMessage("FIT-opname herstellen mislukt");
+        }
+
+        syncTimer();
+        WatchUi.requestUpdate();
+    }
+
     public function disableActivityRecordingForTest() as Void {
         _activityRecordingEnabled = false;
     }
@@ -456,7 +558,7 @@ class KorfRefView extends WatchUi.View {
     }
 
     public function setupLabel() as Lang.String {
-        return _periodCount + " x " + (_periodLength / 60) + " min";
+        return _periodCount + " x " + _periodMinutes + " min";
     }
 
     public function timeoutsSummary() as Lang.String {
@@ -535,17 +637,20 @@ class KorfRefView extends WatchUi.View {
     }
 
     public function ignoreNextStartRelease() as Void {
-        _ignoreStartReleaseUntilMs = nowMs() + 1200;
+        _ignoreStartReleaseStartedAtMs = nowMs();
+        _ignoreStartReleaseActive = true;
     }
 
     public function consumeIgnoredStartRelease() as Lang.Boolean {
-        if (_ignoreStartReleaseUntilMs == 0) {
+        if (!_ignoreStartReleaseActive) {
             return false;
         }
 
-        var now = nowMs();
-        var shouldIgnore = now <= _ignoreStartReleaseUntilMs;
-        _ignoreStartReleaseUntilMs = 0;
+        var shouldIgnore = elapsedSince(_ignoreStartReleaseStartedAtMs) <= 1200;
+        if (!shouldIgnore) {
+            _ignoreStartReleaseActive = false;
+            _ignoreStartReleaseStartedAtMs = 0;
+        }
         return shouldIgnore;
     }
 
@@ -571,9 +676,11 @@ class KorfRefView extends WatchUi.View {
         _periodExpired = false;
         _running = false;
         _matchStarted = false;
+        _matchFinished = false;
         _pauseStartedAtMs = 0;
         _pauseTimerActive = false;
-        _ignoreStartReleaseUntilMs = 0;
+        _ignoreStartReleaseStartedAtMs = 0;
+        _ignoreStartReleaseActive = false;
         _pauseRunWindowSteps = -1;
         _pauseRunWindowStartedAtMs = 0;
         _pauseRunningAlerted = false;
@@ -597,15 +704,27 @@ class KorfRefView extends WatchUi.View {
         return System.getTimer();
     }
 
+    (:production)
+    private function periodSecondsForMinutes(minutes as Lang.Number) as Lang.Number {
+        return minutes * 60;
+    }
+
+    (:e2e)
+    private function periodSecondsForMinutes(minutes as Lang.Number) as Lang.Number {
+        // The GUI-only build keeps the complete period state machine testable
+        // without waiting for a regulation-length match.
+        return 6;
+    }
+
     private function showMessage(message as Lang.String) as Void {
         _message = message;
-        _messageUntilMs = nowMs() + MESSAGE_VISIBLE_MS;
+        _messageStartedAtMs = nowMs();
         syncTimer();
     }
 
     private function clearMessage() as Void {
         _message = "";
-        _messageUntilMs = 0;
+        _messageStartedAtMs = 0;
     }
 
     private function isMessageVisible() as Lang.Boolean {
@@ -613,11 +732,11 @@ class KorfRefView extends WatchUi.View {
             return false;
         }
 
-        return (_messageUntilMs == 0) || (nowMs() <= _messageUntilMs);
+        return elapsedSince(_messageStartedAtMs) <= MESSAGE_VISIBLE_MS;
     }
 
     private function clearExpiredMessage() as Lang.Boolean {
-        if (!_message.equals("") && (_messageUntilMs != 0) && (nowMs() > _messageUntilMs)) {
+        if (!_message.equals("") && (elapsedSince(_messageStartedAtMs) > MESSAGE_VISIBLE_MS)) {
             clearMessage();
             return true;
         }
@@ -629,12 +748,14 @@ class KorfRefView extends WatchUi.View {
         _history.add({
             :label=>label,
             :periodCount=>_periodCount,
+            :periodMinutes=>_periodMinutes,
             :periodLength=>_periodLength,
             :period=>_period,
             :periodRemaining=>_periodRemaining,
             :periodExpired=>_periodExpired,
             :running=>_running,
             :matchStarted=>_matchStarted,
+            :matchFinished=>_matchFinished,
             :pauseStartedAtMs=>_pauseStartedAtMs,
             :pauseTimerActive=>_pauseTimerActive,
             :homeScore=>_homeScore,
@@ -651,6 +772,19 @@ class KorfRefView extends WatchUi.View {
         }
     }
 
+    private function elapsedSince(startedAtMs as Lang.Number) as Lang.Number {
+        return elapsedBetween(startedAtMs, nowMs());
+    }
+
+    private function elapsedBetween(startedAtMs as Lang.Number, currentMs as Lang.Number) as Lang.Number {
+        var elapsedMs = currentMs - startedAtMs;
+        if (elapsedMs < 0) {
+            return 0;
+        }
+
+        return elapsedMs;
+    }
+
     private function isPauseTimerVisible() as Lang.Boolean {
         return _matchStarted &&
                !_running &&
@@ -663,13 +797,7 @@ class KorfRefView extends WatchUi.View {
             return 0;
         }
 
-        var elapsedMs = nowMs() - _pauseStartedAtMs;
-
-        if (elapsedMs < 0) {
-            return 0;
-        }
-
-        return elapsedMs / 1000;
+        return elapsedSince(_pauseStartedAtMs) / 1000;
     }
 
     private function resetPauseRunningWatch() as Void {
@@ -685,11 +813,11 @@ class KorfRefView extends WatchUi.View {
         }
 
         var now = nowMs();
-        if ((now - _pauseStartedAtMs) < PAUSE_RUNNING_MIN_MS) {
+        if (elapsedBetween(_pauseStartedAtMs, now) < PAUSE_RUNNING_MIN_MS) {
             return;
         }
 
-        if ((now - _lastPauseRunningCheckMs) < PAUSE_RUNNING_CHECK_MS) {
+        if (elapsedBetween(_lastPauseRunningCheckMs, now) < PAUSE_RUNNING_CHECK_MS) {
             return;
         }
 
@@ -706,7 +834,7 @@ class KorfRefView extends WatchUi.View {
             return;
         }
 
-        if ((now - _pauseRunWindowStartedAtMs) < PAUSE_RUNNING_WINDOW_MS) {
+        if (elapsedBetween(_pauseRunWindowStartedAtMs, now) < PAUSE_RUNNING_WINDOW_MS) {
             return;
         }
 
@@ -727,7 +855,7 @@ class KorfRefView extends WatchUi.View {
             return false;
         }
 
-        if ((now - _pauseRunWindowStartedAtMs) < PAUSE_RUNNING_WINDOW_MS) {
+        if (elapsedBetween(_pauseRunWindowStartedAtMs, now) < PAUSE_RUNNING_WINDOW_MS) {
             return false;
         }
 
@@ -795,32 +923,32 @@ class KorfRefView extends WatchUi.View {
         return "Opgeslagen";
     }
 
-    private function drawScoreboard(dc as Graphics.Dc, width as Lang.Number, centerX as Lang.Number) as Void {
+    private function drawScoreboard(dc as Graphics.Dc, width as Lang.Number, height as Lang.Number, centerX as Lang.Number) as Void {
         var leftX = centerX - (width / 4);
         var rightX = centerX + (width / 4);
-        var accentWidth = 56;
-        var accentY = 28;
+        var accentWidth = scaleForDisplay(56, width, height);
+        var accentY = scaleForDisplay(28, width, height);
 
         dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_GREEN);
-        dc.fillRectangle(leftX - (accentWidth / 2), accentY, accentWidth, 4);
+        dc.fillRectangle(leftX - (accentWidth / 2), accentY, accentWidth, scaleForDisplay(4, width, height));
         dc.setColor(Graphics.COLOR_YELLOW, Graphics.COLOR_YELLOW);
-        dc.fillRectangle(rightX - (accentWidth / 2), accentY, accentWidth, 4);
+        dc.fillRectangle(rightX - (accentWidth / 2), accentY, accentWidth, scaleForDisplay(4, width, height));
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(leftX, 43, Graphics.FONT_TINY, "THUIS", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(rightX, 43, Graphics.FONT_TINY, "UIT", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(leftX, scaleForDisplay(43, width, height), Graphics.FONT_TINY, "THUIS", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(rightX, scaleForDisplay(43, width, height), Graphics.FONT_TINY, "UIT", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(leftX, 70, Graphics.FONT_NUMBER_MEDIUM, _homeScore.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(rightX, 70, Graphics.FONT_NUMBER_MEDIUM, _awayScore.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(leftX, scaleForDisplay(70, width, height), Graphics.FONT_NUMBER_MEDIUM, _homeScore.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(rightX, scaleForDisplay(70, width, height), Graphics.FONT_NUMBER_MEDIUM, _awayScore.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
 
         dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_DK_GRAY);
-        dc.fillRectangle(leftX - 28, 90, 56, 2);
-        dc.fillRectangle(rightX - 28, 90, 56, 2);
+        dc.fillRectangle(leftX - scaleForDisplay(28, width, height), scaleForDisplay(90, width, height), accentWidth, scaleForDisplay(2, width, height));
+        dc.fillRectangle(rightX - scaleForDisplay(28, width, height), scaleForDisplay(90, width, height), accentWidth, scaleForDisplay(2, width, height));
     }
 
-    private function drawClock(dc as Graphics.Dc, centerX as Lang.Number) as Void {
-        var info = clockRenderInfo(dc.getWidth(), dc.getHeight());
+    private function drawClock(dc as Graphics.Dc, width as Lang.Number, height as Lang.Number, centerX as Lang.Number) as Void {
+        var info = clockRenderInfo(width, height);
         if (info[:showsPauseTimer] as Lang.Boolean) {
             dc.setColor(info[:periodColor] as Lang.Number, Graphics.COLOR_TRANSPARENT);
             dc.drawText(centerX, info[:periodY] as Lang.Number, Graphics.FONT_SMALL, info[:periodLabel], Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -845,11 +973,11 @@ class KorfRefView extends WatchUi.View {
             return {
                 :showsPauseTimer=>true,
                 :periodLabel=>formatTime(_periodRemaining),
-                :periodY=>PAUSE_PERIOD_Y,
+                :periodY=>scaleForDisplay(PAUSE_PERIOD_Y, width, height),
                 :periodFontId=>"small",
                 :periodColor=>color,
                 :pauseLabel=>formatTime(pauseSeconds()),
-                :pauseY=>PAUSE_TIMER_Y,
+                :pauseY=>scaleForDisplay(PAUSE_TIMER_Y, width, height),
                 :pauseFontId=>"number_hot",
                 :pauseColor=>Graphics.COLOR_YELLOW
             };
@@ -858,7 +986,7 @@ class KorfRefView extends WatchUi.View {
         return {
             :showsPauseTimer=>false,
             :periodLabel=>formatTime(_periodRemaining),
-            :periodY=>CLOCK_NORMAL_Y,
+            :periodY=>scaleForDisplay(CLOCK_NORMAL_Y, width, height),
             :periodFontId=>"number_hot",
             :periodColor=>color,
             :pauseLabel=>"",
@@ -902,7 +1030,7 @@ class KorfRefView extends WatchUi.View {
         dc.fillRectangle(x + barWidth - 2, y - 2, 2, 10);
     }
 
-    private function drawMessage(dc as Graphics.Dc, centerX as Lang.Number) as Void {
+    private function drawMessage(dc as Graphics.Dc, width as Lang.Number, height as Lang.Number, centerX as Lang.Number) as Void {
         if (isPauseTimerVisible()) {
             return;
         }
@@ -914,19 +1042,24 @@ class KorfRefView extends WatchUi.View {
         }
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(centerX, 158, Graphics.FONT_TINY, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(centerX, scaleForDisplay(158, width, height), Graphics.FONT_TINY, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     private function drawCounters(dc as Graphics.Dc, width as Lang.Number, height as Lang.Number, centerX as Lang.Number) as Void {
-        var y = height - 48;
-        var chipWidth = 50;
-        var gap = 8;
+        var y = height - scaleForDisplay(48, width, height);
+        var chipWidth = scaleForDisplay(50, width, height);
+        var gap = scaleForDisplay(8, width, height);
         var leftX = centerX - chipWidth - (gap / 2);
         var rightX = centerX + (gap / 2);
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(leftX + (chipWidth / 2), y + 9, Graphics.FONT_TINY, "TO " + _homeTimeouts + "-" + _awayTimeouts, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(rightX + (chipWidth / 2), y + 9, Graphics.FONT_TINY, "W " + _homeSubstitutions + "-" + _awaySubstitutions, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(leftX + (chipWidth / 2), y + scaleForDisplay(9, width, height), Graphics.FONT_TINY, "TO " + _homeTimeouts + "-" + _awayTimeouts, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(rightX + (chipWidth / 2), y + scaleForDisplay(9, width, height), Graphics.FONT_TINY, "W " + _homeSubstitutions + "-" + _awaySubstitutions, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    private function scaleForDisplay(value as Lang.Number, width as Lang.Number, height as Lang.Number) as Lang.Number {
+        var shortestSide = width < height ? width : height;
+        return (value * shortestSide) / 240;
     }
 
     private function formatTime(seconds as Lang.Number) as Lang.String {

@@ -1,11 +1,21 @@
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="1">
     <iq:application entry="KorfRefApp" id="F5983389F4EF4A5D9EE74EA0407C1504" launcherIcon="@Drawables.LauncherIcon" minSdkVersion="3.0.0" name="@Strings.AppName" type="watch-app">
         <iq:products>
+            <iq:product id="fenix6"/>
             <iq:product id="fenix6s"/>
+            <iq:product id="fenix6xpro"/>
+            <iq:product id="fenix7s"/>
+            <iq:product id="fenix7"/>
+            <iq:product id="fenix7x"/>
+            <iq:product id="fenix7spro"/>
+            <iq:product id="fenix7pro"/>
+            <iq:product id="fenix7xpro"/>
+            <iq:product id="fr255"/>
         </iq:products>
         <iq:permissions>
             <iq:uses-permission id="Fit"/>
             <iq:uses-permission id="Positioning"/>
+            <iq:uses-permission id="Sensor"/>
         </iq:permissions>
         <iq:languages>
             <iq:language>eng</iq:language>
